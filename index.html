@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10152f"><meta name="description" content="Puzzle Buzzle — a colorful 3D brain puzzle.">
+<link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon.svg">
+<title>Puzzle Buzzle</title>
+<style>
+:root{color-scheme:dark;--panel:#202952;--line:#ffffff2b;--muted:#c0c9e9;--cyan:#65e4f5}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10152f;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+#scene{position:fixed;inset:0}canvas{width:100%;height:100%;display:block;touch-action:manipulation}
+header{position:fixed;z-index:2;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 10px 5px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.logo{font-size:clamp(18px,4.7vw,27px);font-weight:950;letter-spacing:.025em;text-shadow:0 3px 12px #0009}.logo span{color:var(--cyan)}
+.stats{display:flex;gap:5px}.stat{min-width:52px;padding:6px 7px;text-align:center;border:1px solid var(--line);border-radius:12px;background:#172044e8;box-shadow:0 5px 15px #0004}.stat small{display:block;font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}.stat b{font-size:15px;font-variant-numeric:tabular-nums}
+#levelName{position:fixed;z-index:1;top:76px;left:0;right:0;text-align:center;font-size:13px;font-weight:800;color:#e1eaff;text-shadow:0 2px 8px #000;pointer-events:none}
+.controls{position:fixed;z-index:2;bottom:calc(10px + env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:center;gap:5px;padding:0 6px}
+button{border:1px solid #b4d1ff55;border-radius:12px;color:white;background:linear-gradient(180deg,#40549a,#27366b);padding:10px 10px;font-weight:800;font-size:12px;box-shadow:0 6px 15px #0004}button:active{transform:scale(.97)}button.primary{background:linear-gradient(180deg,#1bc5df,#087cae)}button:disabled{opacity:.4}
+#help{position:fixed;z-index:1;bottom:65px;left:10px;right:10px;text-align:center;color:#d3dcf8;font-size:11px;text-shadow:0 2px 8px #000;pointer-events:none}
+.overlay{position:fixed;z-index:5;inset:0;display:none;align-items:center;justify-content:center;padding:16px;background:#070b1de6;backdrop-filter:blur(9px)}.overlay.show{display:flex}
+.modal{width:min(410px,100%);max-height:90dvh;overflow:auto;padding:23px 19px;border:1px solid #b8d0ff55;border-radius:23px;background:linear-gradient(145deg,#2c3d7c,#171e43);box-shadow:0 24px 80px #0009;text-align:center}
+.modal h1{font-size:28px;margin:0 0 8px}.modal p{color:#d0d9f6;line-height:1.45}.modal button{margin:5px}
+.levelgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:16px 0}.levelgrid button{padding:11px 0;font-size:14px}.levelgrid button.locked{opacity:.35}
+#toast{position:fixed;z-index:4;top:120px;left:50%;transform:translateX(-50%);background:#0b1838ed;border:1px solid var(--line);padding:8px 13px;border-radius:20px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media(max-width:380px){.stat{min-width:46px;padding:5px}.stat b{font-size:13px}.controls button{font-size:11px;padding:9px 7px}}
+</style></head>
+<body>
+<div id="scene"></div>
+<header><div class="logo">PUZZLE <span>BUZZLE</span></div><div class="stats">
+<div class="stat"><small>Level</small><b id="level">1</b></div><div class="stat"><small>Moves</small><b id="moves">0</b></div><div class="stat"><small>Time</small><b id="time">00:00</b></div><div class="stat"><small>Coins</small><b id="coins">0</b></div>
+</div></header>
+<div id="levelName">Level 1 · Starter</div><div id="help">Tap a tile beside the empty space to slide it into place.</div>
+<div class="controls"><button id="levelsBtn">Levels</button><button id="hintBtn">Hint</button><button id="soundBtn">Sound: On</button><button class="primary" id="shuffleBtn">Shuffle</button><button id="restartBtn">Restart</button></div>
+<div id="toast"></div>
+<div class="overlay show" id="home"><div class="modal"><h1>🧩 Puzzle Buzzle</h1><p>A colorful 3D number puzzle. Arrange every tile in order, earn coins and unlock new challenges.</p><p><b>20 levels · 3×3 and 4×4 puzzles</b></p><button class="primary" id="playBtn">Play level <span id="homeLevel">1</span></button><button id="openLevels">Choose level</button></div></div>
+<div class="overlay" id="levelMenu"><div class="modal"><h1>Choose a level</h1><p>Complete a level to unlock the next one.</p><div class="levelgrid" id="levelGrid"></div><button id="closeLevels">Back to game</button></div></div>
+<div class="overlay" id="win"><div class="modal"><h1>🎉 Puzzle solved!</h1><p id="winText"></p><p id="rewardText"></p><button id="replayBtn">Play this level again</button><button class="primary" id="nextBtn">Next level</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+const $=id=>document.getElementById(id),MAX=20;
+let saveData={...(JSON.parse(localStorage.getItem('pb-save')||'{}'))};
+let unlocked=Math.min(MAX,Math.max(1,saveData.unlocked||1)),level=Math.min(unlocked,Math.max(1,saveData.level||1)),coins=saveData.coins||0,soundOn=saveData.soundOn!==false;
+let size=level<=5?3:4,board=[],empty=0,moves=0,seconds=0,timer=null,started=false,tiles=[],audioCtx=null;
+const span=1.3,gap=.12,colors=[0x43d7e9,0x648dff,0xa17aff,0xff78b6,0xffb65c,0x69d9a4,0x5bb5ff,0xe18cff,0xffd45e,0x5ed8c9,0xff897b,0x94a2ff,0xffc46f,0x76dfff,0xb18cff];
+const root=$('scene'),scene=new THREE.Scene();scene.background=new THREE.Color(0x111733);scene.fog=new THREE.Fog(0x111733,14,34);
+const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,100);camera.position.set(0,9.6,11.5);camera.lookAt(0,0,0);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.outputColorSpace=THREE.SRGBColorSpace;root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xc8e4ff,0x282044,2.1));const key=new THREE.DirectionalLight(0xffffff,3);key.position.set(-4,9,6);key.castShadow=true;scene.add(key);const glow=new THREE.PointLight(0x48dfff,38,20);glow.position.set(5,4,-4);scene.add(glow);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(150,150),new THREE.MeshStandardMaterial({color:0x111733,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.y=-.62;floor.receiveShadow=true;scene.add(floor);
+const group=new THREE.Group();scene.add(group);const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
+function beep(f=500,d=.07){if(!soundOn)return;try{audioCtx ||= new(window.AudioContext||window.webkitAudioContext)();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=f;g.gain.setValueAtTime(.05,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+d)}catch(e){}}
+function persist(){localStorage.setItem('pb-save',JSON.stringify({level,unlocked,coins,soundOn}))}
+function clockText(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
+function toast(s){const t=$('toast');t.textContent=s;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,1400)}
+function pos(i){const w=size*span+(size-1)*gap,r=Math.floor(i/size),c=i%size;return{x:c*(span+gap)-w/2+span/2,z:r*(span+gap)-w/2+span/2}}
+function update(){ $('level').textContent=level;$('homeLevel').textContent=level;$('moves').textContent=moves;$('time').textContent=clockText(seconds);$('coins').textContent=coins;$('levelName').textContent=`Level ${level} · ${size===3?'Starter':'Expert'}`}
+function stopClock(){clearInterval(timer);timer=null}
+function startClock(){if(!timer)timer=setInterval(()=>{if(started){seconds++;$('time').textContent=clockText(seconds)}},1000)}
+function clean(){while(group.children.length){const o=group.children[0];group.remove(o);o.traverse(x=>{if(x.geometry)x.geometry.dispose();if(x.material){for(const m of(Array.isArray(x.material)?x.material:[x.material])){m.map?.dispose();m.dispose()}}})}tiles=[]}
+function labelTex(n){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.font='900 112px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.shadowColor='#0008';x.shadowBlur=12;x.fillText(n,128,132);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
+function draw(){clean();const w=size*span+(size-1)*gap;const base=new THREE.Mesh(new THREE.BoxGeometry(w+.3,.3,w+.3),new THREE.MeshStandardMaterial({color:0x27335f,roughness:.6,metalness:.12}));base.position.y=-.3;base.receiveShadow=true;group.add(base);
+board.forEach((n,i)=>{if(!n)return;const col=colors[(n-1)%colors.length],m=new THREE.Mesh(new THREE.BoxGeometry(span,.34,span),new THREE.MeshStandardMaterial({color:col,roughness:.27,metalness:.1,emissive:col,emissiveIntensity:.07}));m.castShadow=true;m.userData.num=n;const label=new THREE.Mesh(new THREE.PlaneGeometry(span*.78,span*.78),new THREE.MeshBasicMaterial({map:labelTex(n),transparent:true,depthWrite:false}));label.rotation.x=-Math.PI/2;label.position.y=.18;m.add(label);const p=pos(i);m.position.set(p.x,0,p.z);group.add(m);tiles[n]=m})}
+function near(i){const r=Math.floor(i/size),c=i%size,a=[];if(r)a.push(i-size);if(r<size-1)a.push(i+size);if(c)a.push(i-1);if(c<size-1)a.push(i+1);return a}
+function solved(){return board.slice(0,-1).every((v,i)=>v===i+1)&&board.at(-1)===0}
+function move(i){if(!near(empty).includes(i))return false;const n=board[i],old=empty;[board[i],board[empty]]=[board[empty],board[i]];empty=i;const p=pos(old);tiles[n].position.set(p.x,0,p.z);moves++;started=true;startClock();beep(430);update();if(solved())finish();return true}
+function finish(){started=false;stopClock();const reward=size===4?20:10;coins+=reward;unlocked=Math.min(MAX,Math.max(unlocked,level+1));persist();$('winText').textContent=`Level ${level} completed in ${moves} moves · ${clockText(seconds)}.`;$('rewardText').textContent=`You earned ${reward} coins! Total: ${coins}.`;$('nextBtn').textContent=level>=MAX?'Replay level 1':'Next level';$('win').classList.add('show');beep(780,.2);update()}
+function startLevel(n,shuffleIt=true){level=Math.max(1,Math.min(unlocked,n));size=level<=5?3:4;stopClock();$('win').classList.remove('show');$('levelMenu').classList.remove('show');$('home').classList.remove('show');board=Array.from({length:size*size},(_,i)=>i===size*size-1?0:i+1);empty=board.length-1;if(shuffleIt){let prev=-1;for(let k=0;k<size*size*45;k++){const opts=near(empty).filter(i=>i!==prev),next=opts[Math.floor(Math.random()*opts.length)];[board[next],board[empty]]=[board[empty],board[next]];prev=empty;empty=next}}moves=0;seconds=0;started=false;draw();update();persist()}
+function openLevelGrid(){const g=$('levelGrid');g.innerHTML='';for(let i=1;i<=MAX;i++){const b=document.createElement('button');b.textContent=i;b.className=i>unlocked?'locked':'';b.disabled=i>unlocked;b.onclick=()=>startLevel(i);g.appendChild(b)}$('levelMenu').classList.add('show')}
+function tap(e){const r=renderer.domElement.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-((e.clientY-r.top)/r.height*2-1);ray.setFromCamera(pointer,camera);const hits=ray.intersectObjects(tiles.filter(Boolean),true);if(!hits.length)return;let o=hits[0].object;while(o&&!o.userData.num)o=o.parent;if(o?.userData.num)move(board.indexOf(o.userData.num))}
+renderer.domElement.addEventListener('pointerdown',tap);
+$('playBtn').onclick=()=>startLevel(level);$('openLevels').onclick=openLevelGrid;$('levelsBtn').onclick=openLevelGrid;$('closeLevels').onclick=()=>$('levelMenu').classList.remove('show');
+$('shuffleBtn').onclick=()=>startLevel(level);$('restartBtn').onclick=()=>startLevel(level,false);$('replayBtn').onclick=()=>startLevel(level);$('nextBtn').onclick=()=>startLevel(level>=MAX?1:level+1);
+$('soundBtn').onclick=()=>{soundOn=!soundOn;$('soundBtn').textContent='Sound: '+(soundOn?'On':'Off');persist();beep()};
+$('hintBtn').onclick=()=>{const correct=near(empty).find(i=>board[i]===i+1);toast(correct!==undefined?'Try moving tile '+board[correct]:'Slide any tile beside the gap');beep(650)};
+function resize(){camera.aspect=innerWidth/innerHeight;camera.position.y=innerWidth<600?10.7:9.6;camera.position.z=innerWidth<600?13.2:11.5;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize);function animate(){requestAnimationFrame(animate);group.rotation.y=Math.sin(performance.now()*.00032)*.018;renderer.render(scene,camera)}
+$('soundBtn').textContent='Sound: '+(soundOn?'On':'Off');resize();startLevel(level,false);animate();
+if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
