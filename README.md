@@ -24,3 +24,4 @@ For some new personal developer accounts, Google requires a closed test with at 
 
 ## Monetization
 KSh 500 is a target retail price, not guaranteed net earnings. The store sets available local price tiers and deducts its service fee/taxes. For a downloadable game, check the storefront's Kenya payout support and payment method before relying on it.
+Puzzle Buzzle deployment update
